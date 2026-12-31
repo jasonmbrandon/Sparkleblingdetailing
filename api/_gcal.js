@@ -3,10 +3,11 @@
 //
 // Vercel environment variables:
 //   GOOGLE_SERVICE_ACCOUNT_JSON  (required) the whole JSON key file of the service account, pasted as the value
-//   SB_CALENDAR_ID               (optional) default: sparkleandblingautodetailing@gmail.com
+//   SB_CALENDAR_ID               (optional) default: sparkleandblingautodetail@gmail.com
+// Joe's calendar. The older default added an extra "ing" and pointed at the wrong mailbox.
 const crypto = require('crypto');
 
-const CAL_ID = process.env.SB_CALENDAR_ID || 'sparkleandblingautodetailing@gmail.com';
+const CAL_ID = process.env.SB_CALENDAR_ID || 'sparkleandblingautodetail@gmail.com';
 const TZ = 'America/Los_Angeles';
 let tokenCache = { token: null, exp: 0 };
 

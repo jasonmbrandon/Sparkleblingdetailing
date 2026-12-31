@@ -56,7 +56,7 @@
     var btn = f.querySelector('button[type=submit]');
     btn.disabled = true; btn.textContent = 'Sending…';
     fetch(f.dataset.webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
-      .then(function (r) { if (!r.ok) throw new Error(r.status); })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (data) { if (!r.ok || (data && data.ok === false)) throw new Error(r.status); }); })
       .then(function () {
         f.reset(); f.area.value = f.dataset.city; showEstimate();
         btn.textContent = 'Request sent ✓';
@@ -66,6 +66,10 @@
       .catch(function () {
         btn.disabled = false; btn.textContent = 'Send My Free Quote Request';
         setMsg('Sorry, that didn\'t go through. Please call or text us at the number below.', false);
+        fetch('/api/owner-alert', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
+          reason: 'Henderson quote form did not save.', name: payload.name, phone: payload.phone, email: payload.email,
+          city: payload.city, service: payload.serviceLabel, vehicle: payload.vehicle, source: payload.source
+        }) }).catch(function () {});
       });
   });
 })();

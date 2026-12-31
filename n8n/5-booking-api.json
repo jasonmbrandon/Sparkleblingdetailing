@@ -1,0 +1,657 @@
+{
+  "name": "Sparkle \u2013 Booking API",
+  "nodes": [
+    {
+      "id": "92cc81c8-2a06-4772-bd2d-1586f361e210",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -320
+      ],
+      "parameters": {
+        "content": "## Sparkle \u2013 Booking API\nPublic webhook for the website booking widget: load prices/settings, quote, find open times, book.\n\nSetup: select the Booking Engine in \"Call Booking Engine\", Gmail credential in \"Send Email\". Activate, then copy the Production URL into `SB_CONFIG.bookingApi`.\n\nEmails (customer confirmation + owner copy) are sent after the browser already has its answer, so a slow email never slows the booking.",
+        "width": 560,
+        "height": 240,
+        "color": 6
+      }
+    },
+    {
+      "id": "b12a5bfb-df01-470e-b0e6-852792be1a90",
+      "name": "Booking Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sparkle-book",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "e06e094d-2d13-4299-bcd3-efe5a701a97d"
+    },
+    {
+      "id": "890831a8-78c9-41a1-8bc0-a58cbae10f21",
+      "name": "Check Request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Public booking API: only these actions are allowed from the website widget.\nconst b = $input.first().json.body || {};\nconst allowed = ['public_settings', 'get_quote', 'find_slots', 'book'];\nconst action = String(b.action || '');\nif (!allowed.includes(action)) return [{ json: { action: 'invalid' } }];\nconst s = (v, n) => String(v == null ? '' : v).slice(0, n || 200);\nreturn [{ json: {\n  action, service: s(b.service, 40), vehicleSize: s(b.vehicleSize, 20), addons: s(Array.isArray(b.addons) ? b.addons.join(',') : b.addons, 200),\n  dateFrom: s(b.dateFrom, 10), dateTo: s(b.dateTo, 10), partOfDay: s(b.partOfDay, 12), start: s(b.start, 40),\n  name: s(b.name, 80), phone: s(b.phone, 30), email: s(b.email, 120), address: s(b.address, 160), city: s(b.city, 60),\n  vehicle: s(b.vehicle, 80), notes: s(b.notes, 500), website: s(b.website, 200), sessionId: s(b.sessionId, 80), idempotencyKey: s(b.idempotencyKey || b.sessionId, 120),\n  source: 'Website booking widget', mode: b.mode === 'day' ? 'day' : '', testMode: b.testMode === true ? 'true' : 'false'\n} }];\n"
+      }
+    },
+    {
+      "id": "fdc25f70-adf3-4fa6-810f-1980c366dbb6",
+      "name": "Allowed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "f3c50b5f-c943-443f-b5cb-97e725ab21a9",
+              "leftValue": "={{ $json.action !== 'invalid' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e698c0b7-a6fb-453c-9e8e-16fc1288831c",
+      "name": "Call Booking Engine",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        660,
+        -80
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q9hbdVsv82ipTyq"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "={{ $('Check Request').first().json.action }}",
+            "service": "={{ $('Check Request').first().json.service }}",
+            "vehicleSize": "={{ $('Check Request').first().json.vehicleSize }}",
+            "addons": "={{ $('Check Request').first().json.addons }}",
+            "dateFrom": "={{ $('Check Request').first().json.dateFrom }}",
+            "dateTo": "={{ $('Check Request').first().json.dateTo }}",
+            "partOfDay": "={{ $('Check Request').first().json.partOfDay }}",
+            "start": "={{ $('Check Request').first().json.start }}",
+            "name": "={{ $('Check Request').first().json.name }}",
+            "phone": "={{ $('Check Request').first().json.phone }}",
+            "email": "={{ $('Check Request').first().json.email }}",
+            "address": "={{ $('Check Request').first().json.address }}",
+            "city": "={{ $('Check Request').first().json.city }}",
+            "vehicle": "={{ $('Check Request').first().json.vehicle }}",
+            "notes": "={{ $('Check Request').first().json.notes }}",
+            "reason": "={{ $('Check Request').first().json.reason }}",
+            "sessionId": "={{ $('Check Request').first().json.sessionId }}",
+            "testMode": "={{ $('Check Request').first().json.testMode }}",
+            "eventId": "={{ $('Check Request').first().json.eventId }}",
+            "website": "={{ $('Check Request').first().json.website }}",
+            "source": "={{ $('Check Request').first().json.source }}",
+            "allowShortNotice": "={{ $('Check Request').first().json.allowShortNotice }}",
+            "mode": "={{ $('Check Request').first().json.mode }}",
+            "idempotencyKey": "={{ $('Check Request').first().json.idempotencyKey }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicleSize",
+              "displayName": "vehicleSize",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "addons",
+              "displayName": "addons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateFrom",
+              "displayName": "dateFrom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateTo",
+              "displayName": "dateTo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "partOfDay",
+              "displayName": "partOfDay",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "start",
+              "displayName": "start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "city",
+              "displayName": "city",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicle",
+              "displayName": "vehicle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "testMode",
+              "displayName": "testMode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "eventId",
+              "displayName": "eventId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "allowShortNotice",
+              "displayName": "allowShortNotice",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "idempotencyKey",
+              "displayName": "idempotencyKey",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "9dc7f965-7676-4527-b24e-aa942b4ccb58",
+      "name": "Public Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "const r = Object.assign({}, $('Call Booking Engine').first().json);\ndelete r.notifications;\nif (r.status === 'confirmed' && !r.eventId) {\n  return [{ json: { ok: false, status: 'failed', error: 'CALENDAR_WRITE_FAILED', message: 'The appointment was not saved. Please call or text (661) 481-5317.' } }];\n}\nreturn [{ json: r }];\n"
+      }
+    },
+    {
+      "id": "ed2e93b9-52b8-43f4-82a3-817cb5aa3071",
+      "name": "Reply to Website",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -80
+      ],
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      }
+    },
+    {
+      "id": "8d525e36-97ef-4a81-9b77-2b5adb1a6f80",
+      "name": "Emails To Send",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -80
+      ],
+      "parameters": {
+        "jsCode": "const r = $('Call Booking Engine').first().json;\nconst n = r.notifications || {};\nconst ownerFallback = 'sparkleandblingautodetail@gmail.com';\nconst out = [];\nif (r.status === 'confirmed' && r.eventId && !r.duplicate) {\n  if (n.customer) out.push(n.customer);\n  const owner = n.owner ? Object.assign({}, n.owner) : null;\n  out.push(owner && owner.to ? owner : {\n    to: ownerFallback,\n    subject: 'New booking: ' + (r.name || 'customer') + ' \u2014 ' + (r.displayTime || ''),\n    body: ['New booking from the website.', '', 'Customer: ' + (r.name || ''), 'Phone: ' + (r.phone || ''), 'When: ' + (r.displayTime || ''), 'Where: ' + (r.address || ''), 'Service: ' + (r.serviceLabel || ''), 'Calendar event: ' + r.eventId].join('\\n')\n  });\n} else if ($('Check Request').first().json.action === 'book' && !(r.status === 'confirmed' && r.eventId)) {\n  const req = $('Check Request').first().json;\n  out.push({\n    to: ownerFallback,\n    subject: 'BOOKING FAILED \u2014 customer was not confirmed',\n    body: ['A website booking did not complete. The customer was NOT told they are booked.', '', 'Name: ' + req.name, 'Phone: ' + req.phone, 'Email: ' + req.email, 'When: ' + req.start, 'Where: ' + req.address + ', ' + req.city, 'Service: ' + req.service, 'Vehicle: ' + req.vehicle, 'Error: ' + (r.error || r.message || 'unknown')].join('\\n')\n  });\n}\nif (!out.length) return [{ json: { skip: true } }];\nreturn out.map(m => ({ json: m }));\n"
+      }
+    },
+    {
+      "id": "3d0d7ad9-4f21-477d-9621-f1071aeee511",
+      "name": "Send Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1540,
+        -80
+      ],
+      "parameters": {
+        "sendTo": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailType": "text",
+        "message": "={{ $json.body }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c62d971e-3071-41eb-8939-ab60eba59fe3",
+      "name": "Not Allowed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": \"not allowed\" } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "a1-engine-failed",
+      "name": "Engine Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        120
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"status\": \"failed\", \"error\": \"BOOKING_ENGINE_FAILED\", \"message\": \"The booking system could not save this appointment. Please call or text (661) 481-5317.\" } }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    },
+    {
+      "id": "a1-alert-joe",
+      "name": "Alert Joe Of Failure",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        880,
+        120
+      ],
+      "parameters": {
+        "sendTo": "sparkleandblingautodetail@gmail.com",
+        "subject": "BOOKING FAILED \u2014 n8n booking engine error",
+        "emailType": "text",
+        "message": "={{ 'A website booking failed before it could be confirmed.\\n\\n' + JSON.stringify($('Check Request').first().json) }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "a1-any-email",
+      "name": "Any Email?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "has-email-to",
+              "leftValue": "={{ $json.to }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Booking Webhook": {
+      "main": [
+        [
+          {
+            "node": "Check Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Request": {
+      "main": [
+        [
+          {
+            "node": "Allowed?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Allowed?": {
+      "main": [
+        [
+          {
+            "node": "Call Booking Engine",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not Allowed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Booking Engine": {
+      "main": [
+        [
+          {
+            "node": "Emails To Send",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Joe Of Failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Joe Of Failure": {
+      "main": [
+        [
+          {
+            "node": "Engine Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Emails To Send": {
+      "main": [
+        [
+          {
+            "node": "Any Email?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Any Email?": {
+      "main": [
+        [
+          {
+            "node": "Send Email",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Public Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email": {
+      "main": [
+        [
+          {
+            "node": "Public Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Public Reply": {
+      "main": [
+        [
+          {
+            "node": "Reply to Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
