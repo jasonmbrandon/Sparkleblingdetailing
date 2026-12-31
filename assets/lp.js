@@ -55,7 +55,8 @@
     };
     var btn = f.querySelector('button[type=submit]');
     btn.disabled = true; btn.textContent = 'Sending…';
-    fetch(f.dataset.webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
+    var webhook = (typeof window.n8nWebhook === 'function') ? window.n8nWebhook('sparkle-leads') : f.dataset.webhook;
+    fetch(webhook, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (data) { if (!r.ok || (data && data.ok === false)) throw new Error(r.status); }); })
       .then(function () {
         f.reset(); f.area.value = f.dataset.city; showEstimate();

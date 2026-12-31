@@ -2182,20 +2182,21 @@
     </div>
 
     <!-- Alpine State Logic (source: app.js) -->
+    <script src="/assets/n8n-config.js"></script>
     <script>
 /* =====================================================================
    SPARKLE & BLING — SITE CONFIG
    ---------------------------------------------------------------------
-   Paste the PRODUCTION webhook URLs from your n8n workflows below, then
-   re-upload the site. These are public URLs (every visitor's browser
-   calls them) — never put passwords or API keys in this block.
+   n8n webhook URLs come from /assets/n8n-config.js (N8N_BASE_URL).
+   These are public URLs (every visitor's browser calls them) — never put
+   passwords or API keys in this block.
    ===================================================================== */
 const SB_CONFIG = {
-    bookingApi:   'https://n8n-production-86e81.up.railway.app/webhook/sparkle-book',   // n8n "Sparkle – Booking API"  e.g. https://YOUR-N8N/webhook/sparkle-book
-    chatWebhook:  '/api/agent',   // AI agent on Vercel (api/agent.js). Old n8n chat: https://n8n-production-86e81.up.railway.app/webhook/sparkle-chat   e.g. https://YOUR-N8N/webhook/sparkle-chat
-    leadWebhook:  'https://n8n-production-86e81.up.railway.app/webhook/sparkle-leads',   // n8n "Sparkle – Lead Intake"  e.g. https://YOUR-N8N/webhook/sparkle-leads
-    adminWebhook: 'https://n8n-production-86e81.up.railway.app/webhook/sparkle-admin',   // n8n "Sparkle – Admin API"    e.g. https://YOUR-N8N/webhook/sparkle-admin
-    marketingWebhook: 'https://n8n-production-86e81.up.railway.app/webhook/sparkle-marketing',   // n8n "Sparkle – Marketing API" (AI drafts + posting)
+    bookingApi:   n8nWebhook('sparkle-book'),   // n8n "Sparkle – Booking API"
+    chatWebhook:  '/api/agent',   // AI agent on Vercel (api/agent.js). Old n8n chat: n8nWebhook('sparkle-chat')
+    leadWebhook:  n8nWebhook('sparkle-leads'),   // n8n "Sparkle – Lead Intake"
+    adminWebhook: n8nWebhook('sparkle-admin'),   // n8n "Sparkle – Admin API"
+    marketingWebhook: n8nWebhook('sparkle-marketing'),   // n8n "Sparkle – Marketing API"
     bookingLink:  '',   // optional public booking page (Calendly / Google appointment schedule)
     phoneDisplay: '(661) 481-5317',
     phoneTel: '6614815317',

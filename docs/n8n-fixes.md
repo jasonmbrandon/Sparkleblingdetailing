@@ -1,6 +1,8 @@
 # n8n fixes for Sparkle & Bling bookings
 
-The website books through n8n at `https://n8n-production-86e81.up.railway.app`. On 31 Dec 2026 that host was not responding (timeouts and HTTP 502). Bring n8n back up before importing. The corrected workflows are in `n8n/`. Credentials are intentionally blank: re-select them after import.
+The previous Railway n8n host is dead (HTTP 502). The live n8n is `https://n8n-production-ddb8295a.up.railway.app`. That instance does not have the Sparkle workflows yet. Import them from `n8n/`. Credentials are intentionally blank: re-select them after import.
+
+The website and the Vercel agent read one base URL. The browser uses `assets/n8n-config.js`. The API uses `N8N_BASE_URL`, with `SB_N8N_BASE` accepted as the older name. Both default to `https://n8n-production-ddb8295a.up.railway.app`.
 
 ## Why Joe was not notified
 
@@ -27,8 +29,8 @@ Do these in the Google account that the n8n Google credentials use. The calendar
 
 ## Import order
 
-1. Restart or redeploy the Railway n8n service and confirm `https://n8n-production-86e81.up.railway.app/healthz` responds.
-2. In n8n, import in this order, replacing the existing workflow of the same name rather than creating a second copy:
+1. Import into the new n8n at `https://n8n-production-ddb8295a.up.railway.app`. Confirm `https://n8n-production-ddb8295a.up.railway.app/healthz` returns ok.
+2. In that n8n, import in this order. These workflows are not there yet, so create them from the files rather than looking for an existing copy:
    - `n8n/1-booking-engine.json`
    - `n8n/5-booking-api.json`
    - `n8n/3-lead-intake.json`
@@ -83,6 +85,8 @@ Names only:
 - `ANTHROPIC_API_KEY` (already required by the site chat)
 - `GOOGLE_SERVICE_ACCOUNT_JSON` (owner assistant calendar access)
 - `SB_CALENDAR_ID` (optional; defaults to Joe’s calendar)
+- `N8N_BASE_URL` (optional; defaults to `https://n8n-production-ddb8295a.up.railway.app`)
+- `SB_N8N_BASE` (optional older name for the same host)
 - `RESEND_API_KEY` (fallback email when n8n fails)
 - `SB_OWNER_EMAIL` (optional; defaults to Joe’s address)
 - `SB_ALERT_FROM` (optional verified Resend sender)
@@ -91,7 +95,7 @@ The Resend sender domain must be verified before fallback email can leave Vercel
 
 ## Manual test
 
-1. Confirm n8n healthz responds.
+1. Confirm `https://n8n-production-ddb8295a.up.railway.app/healthz` responds, and that the imported workflows are active. Until they are imported, the production webhook URLs return 404.
 2. On the site, book a test slot with the admin Test Lab or a clearly marked test name. The page must not say “You’re booked” unless the response includes `eventId`.
 3. Confirm the event is on Joe’s calendar `sparkleandblingautodetail@gmail.com`.
 4. Confirm Joe receives the new-booking email.

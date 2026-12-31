@@ -8,11 +8,12 @@
 // Vercel environment variables:
 //   ANTHROPIC_API_KEY  (required)  AI key from console.anthropic.com
 //   SB_AGENT_MODEL     (optional)  defaults to claude-sonnet-5-5
-//   SB_N8N_BASE        (optional)  defaults to the live n8n webhook base below
+//   N8N_BASE_URL       (optional)  n8n host; defaults to the live host in api/_n8n.js
+//   SB_N8N_BASE        (optional)  older name for the same n8n host
 // Owner mode needs no extra key here: it forwards the admin key the owner signed in with, and n8n checks it.
 
 const GCal = require('./_gcal');
-const N8N = (process.env.SB_N8N_BASE || 'https://n8n-production-86e81.up.railway.app/webhook').replace(/\/$/, '');
+const N8N = require('./_n8n').webhookBase();
 const API = { book: N8N + '/sparkle-book', leads: N8N + '/sparkle-leads', admin: N8N + '/sparkle-admin' };
 const MODEL = process.env.SB_AGENT_MODEL || 'claude-sonnet-5-5';
 const TZ = 'America/Los_Angeles';

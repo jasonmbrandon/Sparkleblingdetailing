@@ -44,6 +44,34 @@ test('corrected workflows notify Joe and write his calendar', () => {
   }
 });
 
+test('the dead n8n host is gone and the new host is the default', () => {
+  const root = path.join(__dirname, '..');
+  const skip = new Set(['.git', 'node_modules']);
+  const hits = [];
+  function walk(dir) {
+    for (const name of fs.readdirSync(dir)) {
+      if (skip.has(name)) continue;
+      const full = path.join(dir, name);
+      const stat = fs.statSync(full);
+      if (stat.isDirectory()) walk(full);
+      else if (/\.(html|js|md|json)$/.test(name)) {
+        const text = fs.readFileSync(full, 'utf8');
+        if (text.includes('n8n-production-' + '86e81')) hits.push(path.relative(root, full));
+      }
+    }
+  }
+  walk(root);
+  assert.deepEqual(hits, []);
+  const n8n = require('../api/_n8n');
+  assert.equal(n8n.DEFAULT_HOST, 'https://n8n-production-ddb8295a.up.railway.app');
+  assert.equal(n8n.webhookBase(), 'https://n8n-production-ddb8295a.up.railway.app/webhook');
+  const browser = fs.readFileSync(path.join(root, 'assets', 'n8n-config.js'), 'utf8');
+  assert.match(browser, /n8n-production-ddb8295a\.up\.railway\.app/);
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  assert.match(html, /n8nWebhook\('sparkle-book'\)/);
+  assert.match(html, /\/assets\/n8n-config\.js/);
+});
+
 test('owner alert rejects missing contact details', async () => {
   const handler = require('../api/owner-alert');
   const res = {
