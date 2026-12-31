@@ -8,11 +8,12 @@
 // Vercel environment variables:
 //   ANTHROPIC_API_KEY  (required)  AI key from console.anthropic.com
 //   SB_AGENT_MODEL     (optional)  defaults to claude-sonnet-5-5
-//   SB_N8N_BASE        (optional)  defaults to the live n8n webhook base below
+//   N8N_BASE_URL       (optional)  n8n host; defaults to the live host in api/_n8n.js
+//   SB_N8N_BASE        (optional)  older name for the same n8n host
 // Owner mode needs no extra key here: it forwards the admin key the owner signed in with, and n8n checks it.
 
 const GCal = require('./_gcal');
-const N8N = (process.env.SB_N8N_BASE || 'https://n8n-production-86e81.up.railway.app/webhook').replace(/\/$/, '');
+const N8N = require('./_n8n').webhookBase();
 const API = { book: N8N + '/sparkle-book', leads: N8N + '/sparkle-leads', admin: N8N + '/sparkle-admin' };
 const MODEL = process.env.SB_AGENT_MODEL || 'claude-sonnet-5-5';
 const TZ = 'America/Los_Angeles';
@@ -241,17 +242,26 @@ async function runTool(name, input, ctx) {
     const body = {
       action: 'book', service: input.service, vehicleSize: input.vehicleSize, addons: (input.addons || []).join(','), start: input.start,
       name: input.name, phone: input.phone, email: input.email || '', address: input.address, city: input.city, vehicle: input.vehicle,
-      notes: [input.notes, 'Booked by website AI agent'].filter(Boolean).join(' | '), website: '', sessionId: ctx.sessionId, testMode: !!ctx.testMode
+      notes: [input.notes, 'Booked by website AI agent'].filter(Boolean).join(' | '), website: '', sessionId: ctx.sessionId, testMode: !!ctx.testMode,
+      idempotencyKey: [ctx.sessionId || 'agent', input.phone || '', input.start || ''].join('|').slice(0, 120)
     };
     const r = await post(API.book, body, null, 30000);
     const d = r.data || {};
-    if (r.ok && d.status === 'confirmed') {
+    if (r.ok && d.status === 'confirmed' && d.eventId) {
       ctx.booking = d;
       return { ok: true, confirmed: true, displayTime: d.displayTime, serviceLabel: d.serviceLabel, price: d.price, address: d.address };
+    }
+    if (r.ok && d.status === 'confirmed' && !d.eventId) {
+      ctx.log.push('book missing calendar event');
+      return { ok: false, reason: 'The calendar did not save that appointment. Apologize briefly, take it as a request with save_request (include the chosen time in "when"), and say the owner will text to confirm.' };
     }
     if (d.alternatives) return { ok: false, reason: d.message || 'That time was just taken.', alternatives: d.alternatives.slice(0, 6).map(s => ({ start: s.start, label: s.label })) };
     if (d.error === 'MISSING_INFO') return { ok: false, reason: d.message || 'Missing information' };
     ctx.log.push('book failed ' + (r.status || r.error));
+    try {
+      const Alert = require('./_alert');
+      await Alert.alertOwner({ subject: 'AI booking failed', reason: 'The booking agent could not confirm a calendar booking.', name: input.name, phone: input.phone, email: input.email, when: input.start, address: input.address, city: input.city, service: input.service, vehicle: input.vehicle, source: 'Website AI agent', detail: String(r.status || r.error || '') });
+    } catch (e) { console.error('owner alert failed', e && e.message); }
     return { ok: false, reason: 'The booking system did not respond. Apologize briefly, take it as a request with save_request (include the chosen time in "when"), and say the owner will text to confirm.' };
   }
 
@@ -263,8 +273,15 @@ async function runTool(name, input, ctx) {
     }, input, { serviceLabel: svc ? svc.label : (input.service || '') });
     Object.assign(payload, ctx.attribution || {});
     const r = await post(API.leads, payload, null, 15000);
-    if (!r.ok) ctx.log.push('lead failed ' + (r.status || r.error));
-    return r.ok ? { ok: true } : { ok: false, error: 'Could not save. Ask them to call or text ' + ((settings.business && settings.business.phone) || '(661) 481-5317') + '.' };
+    const saved = r.ok && !(r.data && r.data.ok === false);
+    if (!saved) {
+      ctx.log.push('lead failed ' + (r.status || r.error));
+      try {
+        const Alert = require('./_alert');
+        await Alert.alertOwner({ subject: 'Website request failed to save', reason: 'The booking agent could not save a customer request.', name: input.name, phone: input.phone, email: input.email, when: input.when, address: input.address, city: input.city, service: input.service, vehicle: input.vehicle, source: 'Website AI agent', detail: String(r.status || r.error || '') });
+      } catch (e) { console.error('owner alert failed', e && e.message); }
+    }
+    return saved ? { ok: true } : { ok: false, error: 'Could not save. Ask them to call or text ' + ((settings.business && settings.business.phone) || '(661) 481-5317') + '.' };
   }
 
   if (name === 'show_booking_button') {

@@ -1,0 +1,306 @@
+{
+  "name": "Sparkle \u2013 Lead Intake",
+  "nodes": [
+    {
+      "id": "81aa852a-ba02-46cc-a33c-b96c34c44011",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -300
+      ],
+      "parameters": {
+        "content": "## Sparkle \u2013 Lead Intake\nReceives voucher-funnel leads, offline-assistant booking requests and unanswered questions, and adds them to the Leads sheet.\n\nSetup: Google Sheets credential + sheet URL in \"Log Lead\". Optional: enable \"Email Owner\" and set the address.\nThen copy the Production URL into `SB_CONFIG.leadWebhook`.",
+        "width": 520,
+        "height": 220,
+        "color": 6
+      }
+    },
+    {
+      "id": "0bf9dd3f-c9cc-4305-8ee4-76ba56431d37",
+      "name": "Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sparkle-leads",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "7958e300-d4d1-4b84-9fbb-48f065f5b5e3"
+    },
+    {
+      "id": "c2aa281c-7f4f-460f-978f-c5a652a87eee",
+      "name": "Normalize Lead",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Maps anything the website sends (voucher funnels, offline-chat requests, questions) to one sheet row.\nconst b = $input.first().json.body || {};\nif (b.event === 'ping') return [{ json: { isPing: true } }];\nconst clean = (v, n) => String(v == null ? '' : v).replace(/[\\r\\n]+/g, ' ').slice(0, n || 300);\nconst allowedTypes = ['voucher', 'request', 'question', 'booking'];\nconst row = {\n  id: clean(b.id, 40) || ('L' + Date.now().toString(36).toUpperCase()),\n  timestamp: new Date().toISOString(),\n  type: allowedTypes.includes(b.type) ? b.type : 'request',\n  status: 'new',\n  source: clean(b.source, 80),\n  name: clean(b.name, 80), phone: clean(b.phone, 30), email: clean(b.email, 120),\n  service: clean(b.service, 40), serviceLabel: clean(b.serviceLabel, 80),\n  vehicleSize: clean(b.vehicleSize, 20), vehicle: clean(b.vehicle, 80),\n  city: clean(b.city, 60), address: clean(b.address, 160),\n  when: clean(b.when, 80), startDisplay: '', start: '',\n  estimate: Number(b.estimate) || '',\n  notes: clean([b.notes, b.addPetHair ? 'Wants pet hair extraction' : '', b.outOfArea ? 'OUTSIDE SERVICE AREA' : ''].filter(Boolean).join(' | '), 500),\n  sessionId: clean(b.sessionId, 80), eventId: '', test: b.test === true\n};\nreturn [{ json: { isPing: false, row } }];\n"
+      }
+    },
+    {
+      "id": "0b0cfc88-2d96-4575-b2c2-4ef4e9d66e59",
+      "name": "Health Check?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "c8c2f461-e1e8-4510-85db-2bf6d44e10bf",
+              "leftValue": "={{ $json.isPing }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f04b06e5-44cd-4f5e-8108-5c241abcd44d",
+      "name": "Lead Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        80
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $input.first().json.row }];"
+      }
+    },
+    {
+      "id": "8821eb05-d775-4fa0-9113-118128b37a64",
+      "name": "Log Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        880,
+        80
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1AvfHpoLhI8M5qtEsufRDqIqOWvjtR66hdcq8t2UM_dw/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "c7c4416f-dd69-4634-8e7d-428173116b43",
+      "name": "Email Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        80
+      ],
+      "parameters": {
+        "sendTo": "sparkleandblingautodetail@gmail.com",
+        "subject": "={{ '\ud83d\ude97 New ' + $('Lead Row').first().json.type + ': ' + $('Lead Row').first().json.name + ' \u2014 ' + ($('Lead Row').first().json.serviceLabel || 'website') }}",
+        "emailType": "text",
+        "message": "={{ Object.entries($('Lead Row').first().json).filter(([k,v]) => v !== '' && v !== false).map(([k,v]) => k + ': ' + v).join('\\n') }}",
+        "options": {}
+      },
+      "disabled": false,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "261e5577-8572-4bd2-b522-bcbe3610c1bb",
+      "name": "Respond OK",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "lead-failed",
+      "name": "Lead Failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"error\": \"LEAD_NOT_SAVED\", \"message\": \"The request was not saved. Please call or text (661) 481-5317.\" } }}",
+        "options": {
+          "responseCode": 502
+        }
+      }
+    },
+    {
+      "id": "lead-alert",
+      "name": "Alert Joe Lead Failed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1100,
+        240
+      ],
+      "parameters": {
+        "sendTo": "sparkleandblingautodetail@gmail.com",
+        "subject": "WEBSITE REQUEST FAILED TO SAVE",
+        "emailType": "text",
+        "message": "={{ 'A website request did not save.\\n\\n' + JSON.stringify($('Lead Row').first().json) }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Lead": {
+      "main": [
+        [
+          {
+            "node": "Health Check?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Check?": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lead Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Row": {
+      "main": [
+        [
+          {
+            "node": "Log Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Lead": {
+      "main": [
+        [
+          {
+            "node": "Email Owner",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Alert Joe Lead Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Owner": {
+      "main": [
+        [
+          {
+            "node": "Respond OK",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lead Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert Joe Lead Failed": {
+      "main": [
+        [
+          {
+            "node": "Lead Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

@@ -1,0 +1,8 @@
+{
+  "name": "sparkle-bling-detailing",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "lint": "node --check api/agent.js && node --check api/_gcal.js && node --check api/_alert.js && node --check api/_n8n.js && node --check api/owner-alert.js && node --check assets/lp.js && node --check assets/n8n-config.js"
+  }
+}

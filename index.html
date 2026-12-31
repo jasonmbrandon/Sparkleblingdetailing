@@ -1291,6 +1291,7 @@
                     </div>
 
                     <p class="text-[10px] text-slate-500 leading-tight">By locking your voucher, you agree to receive appointment alerts from Sparkle & Bling Mobile Detailing. We respect your privacy.</p>
+                    <p x-show="funnelError" class="text-xs text-red-300" x-text="funnelError"></p>
 
                     <button type="submit" :disabled="isSubmittingFunnel" class="w-full py-4 rounded-xl bg-gold-500 text-black font-extrabold text-sm uppercase tracking-wider hover:bg-gold-400 transition-all shadow-xl flex items-center justify-center gap-2">
                         <span x-show="!isSubmittingFunnel">🔒 Lock $150 Voucher & Send to Booking</span>
@@ -1372,6 +1373,7 @@
                 <input type="text" x-model="funnelData.name" required placeholder="Full Name" class="w-full bg-onyx-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white focus:border-gold-500 focus:outline-none">
                 <input type="tel" x-model="funnelData.phone" required placeholder="Phone Number" class="w-full bg-onyx-950 border border-slate-700 rounded-xl px-4 py-3 text-sm text-white focus:border-gold-500 focus:outline-none">
 
+                <p x-show="funnelError" class="text-xs text-red-300" x-text="funnelError"></p>
                 <button type="submit" class="w-full py-4 rounded-xl bg-gold-500 text-black font-extrabold text-sm uppercase tracking-wider hover:bg-gold-400 transition-all shadow-xl">
                     Claim Free Steam Sanitation Voucher
                 </button>
@@ -2180,20 +2182,21 @@
     </div>
 
     <!-- Alpine State Logic (source: app.js) -->
+    <script src="/assets/n8n-config.js"></script>
     <script>
 /* =====================================================================
    SPARKLE & BLING — SITE CONFIG
    ---------------------------------------------------------------------
-   Paste the PRODUCTION webhook URLs from your n8n workflows below, then
-   re-upload the site. These are public URLs (every visitor's browser
-   calls them) — never put passwords or API keys in this block.
+   n8n webhook URLs come from /assets/n8n-config.js (N8N_BASE_URL).
+   These are public URLs (every visitor's browser calls them) — never put
+   passwords or API keys in this block.
    ===================================================================== */
 const SB_CONFIG = {
-    bookingApi:   'https://n8n-production-86e81.up.railway.app/webhook/sparkle-book',   // n8n "Sparkle – Booking API"  e.g. https://YOUR-N8N/webhook/sparkle-book
-    chatWebhook:  '/api/agent',   // AI agent on Vercel (api/agent.js). Old n8n chat: https://n8n-production-86e81.up.railway.app/webhook/sparkle-chat   e.g. https://YOUR-N8N/webhook/sparkle-chat
-    leadWebhook:  'https://n8n-production-86e81.up.railway.app/webhook/sparkle-leads',   // n8n "Sparkle – Lead Intake"  e.g. https://YOUR-N8N/webhook/sparkle-leads
-    adminWebhook: 'https://n8n-production-86e81.up.railway.app/webhook/sparkle-admin',   // n8n "Sparkle – Admin API"    e.g. https://YOUR-N8N/webhook/sparkle-admin
-    marketingWebhook: 'https://n8n-production-86e81.up.railway.app/webhook/sparkle-marketing',   // n8n "Sparkle – Marketing API" (AI drafts + posting)
+    bookingApi:   n8nWebhook('sparkle-book'),   // n8n "Sparkle – Booking API"
+    chatWebhook:  '/api/agent',   // AI agent on Vercel (api/agent.js). Old n8n chat: n8nWebhook('sparkle-chat')
+    leadWebhook:  n8nWebhook('sparkle-leads'),   // n8n "Sparkle – Lead Intake"
+    adminWebhook: n8nWebhook('sparkle-admin'),   // n8n "Sparkle – Admin API"
+    marketingWebhook: n8nWebhook('sparkle-marketing'),   // n8n "Sparkle – Marketing API"
     bookingLink:  '',   // optional public booking page (Calendly / Google appointment schedule)
     phoneDisplay: '(661) 481-5317',
     phoneTel: '6614815317',
@@ -2552,7 +2555,7 @@ function sparkleApp() {
             if (!booking && (data.booked || data.appointment)) {   // legacy shape
                 booking = { status: 'confirmed', displayTime: (data.appointment && data.appointment.dateTime) || data.dateTime || '', calendarUrl: (data.appointment && data.appointment.calendarUrl) || data.calendarUrl || '' };
             }
-            return { text: text || 'Sorry — I didn\'t catch that. Could you rephrase?', booking: booking && booking.status === 'confirmed' ? booking : null, chips: Array.isArray(data.suggestions) ? data.suggestions.slice(0, 4) : [], cta: data.openBooking || null };
+            return { text: text || 'Sorry — I didn\'t catch that. Could you rephrase?', booking: booking && booking.status === 'confirmed' && booking.eventId ? booking : null, chips: Array.isArray(data.suggestions) ? data.suggestions.slice(0, 4) : [], cta: data.openBooking || null };
         },
         async submitMsg() {
             const query = this.userInput.trim();
@@ -2608,7 +2611,7 @@ function sparkleApp() {
         openWidget(prefill) {
             const p = prefill || {};
             Object.assign(this.bk, { open: true, step: 1, service: '', vehicleSize: '', vehicle: '', addons: [], date: '', slots: [], slotsError: '', start: '', startLabel: '',
-                notes: '', website: '', when: '', submitting: false, error: '', result: null, alternatives: [], mode: this.cfg.bookingApi ? 'live' : 'request' });
+                notes: '', website: '', when: '', submitting: false, error: '', result: null, alternatives: [], idempotencyKey: '', mode: this.cfg.bookingApi ? 'live' : 'request' });
             ['service', 'vehicleSize', 'vehicle', 'name', 'phone', 'email', 'address', 'city'].forEach(k => { if (p[k]) this.bk[k] = p[k]; });
             if (Array.isArray(p.addons)) this.bk.addons = p.addons.filter(a => this.prices.addons[a]);
             if (!this.bk.city && this.cfg.serviceCities.length) this.bk.city = '';
@@ -2687,11 +2690,12 @@ function sparkleApp() {
             const b = this.bk; b.error = ''; b.submitting = true;
             const q = this.bkQuote();
             if (b.mode === 'live') {
+                if (!b.idempotencyKey) b.idempotencyKey = (this.chatSessionId || 'web') + '|' + b.phone.replace(/\D/g, '') + '|' + b.start;
                 const r = await sbPost(this.cfg.bookingApi, { action: 'book', service: b.service, vehicleSize: b.vehicleSize, addons: b.addons.join(','), start: b.start,
                     name: b.name.trim(), phone: b.phone, email: b.email.trim(), address: b.address.trim(), city: b.city, vehicle: b.vehicle.trim(), notes: b.notes.trim(),
-                    website: b.website, sessionId: this.chatSessionId, testMode: this.adminMode !== 'off' }, null, 30000);
+                    website: b.website, sessionId: this.chatSessionId, idempotencyKey: b.idempotencyKey, testMode: this.adminMode !== 'off' }, null, 30000);
                 b.submitting = false;
-                if (r.ok && r.data && r.data.status === 'confirmed') { b.result = r.data; b.step = 6; return; }
+                if (r.ok && r.data && r.data.status === 'confirmed' && r.data.eventId) { b.result = r.data; b.step = 6; return; }
                 if (r.data && r.data.alternatives) {
                     b.alternatives = r.data.alternatives; b.step = 3; b.start = ''; b.error = (r.data.message || 'That time is no longer available.').replace(/ Offer.*$/, '') + ' Pick another time below.';
                     b.slots = r.data.alternatives; return;
@@ -2701,11 +2705,16 @@ function sparkleApp() {
                 else { b.mode = 'request'; b.when = b.startLabel; }
                 b.submitting = true;
             }
-            // Request mode: owner confirms by text
-            await this.sendLead({ type: 'request', source: 'Website booking form' + (this.cfg.bookingApi ? ' (fallback)' : ''), name: b.name.trim(), phone: b.phone, email: b.email.trim(),
+            // Request mode: owner confirms by text. Do not say "sent" unless the lead API accepted it.
+            const lead = await this.sendLead({ type: 'request', source: 'Website booking form' + (this.cfg.bookingApi ? ' (fallback)' : ''), name: b.name.trim(), phone: b.phone, email: b.email.trim(),
                 service: b.service, serviceLabel: q ? q.label : b.service, vehicleSize: b.vehicleSize, vehicle: b.vehicle, city: b.city, address: b.address, when: b.when || b.startLabel,
                 estimate: q ? q.total : '', notes: [b.notes, b.addons.length ? 'Add-ons: ' + b.addons.map(k => this.prices.addons[k].label).join(', ') : ''].filter(Boolean).join(' | ') });
             b.submitting = false;
+            if (!(lead && lead.ok && !(lead.data && lead.data.ok === false))) {
+                await this.alertOwnerFailure({ reason: 'Booking form could not save the appointment or the follow-up request.', name: b.name, phone: b.phone, email: b.email, when: b.when || b.startLabel, address: b.address, city: b.city, service: b.service, vehicle: b.vehicle, source: 'Website booking form' });
+                b.error = 'That did not go through. Please call or text ' + this.cfg.phoneDisplay + '.';
+                return;
+            }
             b.result = { status: 'requested' }; b.step = 6;
         },
         async loadPublicSettings() {
@@ -2728,12 +2737,20 @@ function sparkleApp() {
             sbStore('session', 'sb_local_leads', JSON.stringify(this.localLeads.slice(0, 50)));
             if (!this.cfg.leadWebhook) return { ok: false, error: 'Lead webhook not set' };
             const r = await sbPost(this.cfg.leadWebhook, payload, null, 15000);
-            if (!r.ok) console.warn('Lead webhook failed:', r.status, r.error);
-            return r;
+            const saved = r.ok && !(r.data && r.data.ok === false);
+            if (!saved) {
+                console.warn('Lead webhook failed:', r.status, r.error);
+                await this.alertOwnerFailure({ reason: 'A website lead did not save.', name: payload.name, phone: payload.phone, email: payload.email, when: payload.when, address: payload.address, city: payload.city, service: payload.serviceLabel || payload.service, vehicle: payload.vehicle, source: payload.source, detail: String(r.status || r.error || '') });
+            }
+            return Object.assign({}, r, { ok: saved });
+        },
+        async alertOwnerFailure(info) {
+            try { await sbPost('/api/owner-alert', info || {}, null, 12000); } catch (e) { console.warn('Owner alert failed', e); }
         },
 
         /* ---------- ceramic & interior funnels ---------- */
         isSubmittingFunnel: false,
+        funnelError: '',
         activeFunnelModal: 'none',
         funnelStep: 1,
         funnelData: { vType: 'sedan', tier: '3yr_shield', yearMakeModel: '', swirlLevel: 'moderate', city: 'Lancaster', preferredDate: 'Morning (8am - 12pm)', interiorIssue: 'pet_hair', name: '', phone: '', email: '' },
@@ -2749,7 +2766,7 @@ function sparkleApp() {
             if (!this.funnelData.name || !this.funnelData.phone) return;
             this.isSubmittingFunnel = true;
             const est = this.getCeramicEstimate();
-            await this.sendLead({
+            const saved = await this.sendLead({
                 type: 'voucher', source: 'Ceramic $150 voucher funnel',
                 name: this.funnelData.name, phone: this.funnelData.phone, email: this.funnelData.email,
                 service: this.tierToPkg[this.funnelData.tier], serviceLabel: this.prices.packages[this.tierToPkg[this.funnelData.tier]].label,
@@ -2758,6 +2775,7 @@ function sparkleApp() {
                 notes: `Swirl level: ${this.funnelData.swirlLevel}. List price ${sbMoney(est.raw)} - ${sbMoney(this.prices.ceramicVoucher)} voucher.`
             });
             this.isSubmittingFunnel = false;
+            if (!(saved && saved.ok)) { this.funnelError = 'That did not go through. Please call or text ' + this.cfg.phoneDisplay + '.'; return; }
             this.funnelStep = 3;
         },
         continueCeramicInChat() {
@@ -2770,7 +2788,8 @@ function sparkleApp() {
         async submitFunnelLead(sourceType) {
             if (!this.funnelData.name || !this.funnelData.phone) return;
             const issues = { pet_hair: 'Embedded pet hair', kid_spills: 'Kid spills & crumbs', odors: 'Odors & bacteria', leather_stains: 'Leather stains' };
-            await this.sendLead({ type: 'voucher', source: sourceType, name: this.funnelData.name, phone: this.funnelData.phone, service: 'signature', serviceLabel: 'Signature Full Detail + free steam sanitation', notes: 'Interior concern: ' + issues[this.funnelData.interiorIssue] });
+            const saved = await this.sendLead({ type: 'voucher', source: sourceType, name: this.funnelData.name, phone: this.funnelData.phone, service: 'signature', serviceLabel: 'Signature Full Detail + free steam sanitation', notes: 'Interior concern: ' + issues[this.funnelData.interiorIssue] });
+            if (!(saved && saved.ok)) { this.funnelError = 'That did not go through. Please call or text ' + this.cfg.phoneDisplay + '.'; return; }
             this.interiorSent = true;
         },
         continueInteriorInChat() {

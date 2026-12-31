@@ -1,0 +1,532 @@
+{
+  "name": "Sparkle \u2013 Booking Engine",
+  "nodes": [
+    {
+      "id": "add098e4-72d9-4417-9ed6-5802381ccea0",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -300
+      ],
+      "parameters": {
+        "content": "## Sparkle \u2013 Booking Engine\nShared brain for the Booking API, Chat Agent, Admin API and Reminders: quotes, open slots, booking, reschedule checks, settings.\n\nPrices, hours and job lengths are edited by the owner in the website **Admin Hub \u2192 Settings** (saved to the sheet's *Settings* tab). \"Business Rules\" only holds the defaults.\n\nSetup: Google Calendar credential in both calendar nodes; Google Sheets credential + sheet URL in \"Load Settings\" and both \"Log\" nodes. **Activate it** \u2014 newer n8n versions only let other workflows call an active sub-workflow.",
+        "width": 560,
+        "height": 260,
+        "color": 6
+      }
+    },
+    {
+      "id": "0984f8f0-e521-41d1-a1a8-e9683a4b5e91",
+      "name": "When Called by Agent",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        -220,
+        0
+      ],
+      "parameters": {
+        "inputSource": "workflowInputs",
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "action"
+            },
+            {
+              "name": "service"
+            },
+            {
+              "name": "vehicleSize"
+            },
+            {
+              "name": "addons"
+            },
+            {
+              "name": "dateFrom"
+            },
+            {
+              "name": "dateTo"
+            },
+            {
+              "name": "partOfDay"
+            },
+            {
+              "name": "start"
+            },
+            {
+              "name": "name"
+            },
+            {
+              "name": "phone"
+            },
+            {
+              "name": "email"
+            },
+            {
+              "name": "address"
+            },
+            {
+              "name": "city"
+            },
+            {
+              "name": "vehicle"
+            },
+            {
+              "name": "notes"
+            },
+            {
+              "name": "reason"
+            },
+            {
+              "name": "sessionId"
+            },
+            {
+              "name": "testMode"
+            },
+            {
+              "name": "eventId"
+            },
+            {
+              "name": "website"
+            },
+            {
+              "name": "source"
+            },
+            {
+              "name": "allowShortNotice"
+            },
+            {
+              "name": "mode"
+            },
+            {
+              "name": "idempotencyKey"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "90ef34ac-3f77-4516-b86a-acafa863836e",
+      "name": "Load Settings",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1AvfHpoLhI8M5qtEsufRDqIqOWvjtR66hdcq8t2UM_dw/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Settings"
+        },
+        "options": {}
+      },
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "ea6d11a9-7346-432f-82ad-b4caeee248b4",
+      "name": "Business Rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// ============================================================================\n//  BUSINESS RULES \u2014 DEFAULTS\n//  The owner edits these from the website Admin Hub \u2192 Settings tab, which saves\n//  them to the \"Settings\" tab of the Google Sheet. Anything saved there\n//  overrides the defaults below. These defaults are only used for keys that\n//  have never been saved (e.g. a brand-new client).\n// ============================================================================\nconst DEFAULTS = {\n  business: {\n    name: 'Sparkle & Bling Mobile Auto Detailing',\n    phone: '(661) 481-5317',\n    ownerEmail: 'sparkleandblingautodetail@gmail.com',  // gets a copy of every new booking\n    emailSignature: 'Sparkle & Bling Mobile Auto Detailing \u00b7 (661) 481-5317',\n    website: 'https://www.sparkleblingdetailing.com',\n    reviewLink: ''           // Google review link (Google Business Profile \u2192 \"Ask for reviews\")\n  },\n\n  // Marketing automations (Daily Marketing workflow + AI drafts in the Admin Hub).\n  marketing: {\n    reviewRequests: true,    // email customers for a Google review after the job\n    reviewDelayDays: 1,      // how many days after the appointment\n    followUps: true,         // nudge quote requests that haven't booked\n    followUpHours: 48,       // how long to wait before the nudge\n    offer: '$150 paint-prep credit on any ceramic coating package',\n    voice: 'Confident, friendly and premium. Plain language, no hype words like \"insane\" or \"best ever\".',\n    facebookPageId: '',      // for posting from the Admin Hub (optional)\n    instagramUserId: ''      // Instagram business account ID (optional)\n  },\n\n  timezone: 'America/Los_Angeles',\n\n  // Working hours per weekday (24h \"HH:mm\"). null = closed that day.\n  hours: {\n    mon: ['08:00', '17:00'],\n    tue: ['08:00', '17:00'],\n    wed: ['08:00', '17:00'],\n    thu: ['08:00', '17:00'],\n    fri: ['08:00', '17:00'],\n    sat: ['08:00', '17:00'],\n    sun: null\n  },\n\n  // How long each service blocks the calendar (hours). Must fit inside one working day.\n  durationHours: { express: 2, signature: 4, ceramic_3yr: 8, ceramic_5yr: 8, ceramic_lifetime: 9 },\n\n  slotStepMinutes: 60,   // offer start times every N minutes\n  bufferMinutes: 45,     // drive + setup time kept free between jobs\n  minNoticeHours: 18,    // earliest bookable time = now + this\n  maxDaysAhead: 45,      // how far out customers can book\n  maxJobsPerDay: 3,      // cap on timed calendar events per day\n  maxSlotsToOffer: 6,    // how many options the agent shows at once\n  maxSlotsPerDay: 2,     // spread options across days\n\n  // All-day events whose title matches this block the whole day (vacation, closed...).\n  blockingAllDayPattern: 'off|closed|vacation|holiday|blocked|out of office|ooo',\n\n  serviceCities: ['Lancaster', 'Palmdale', 'Quartz Hill', 'Santa Clarita', 'Valencia', 'Stevenson Ranch',\n                  'Saugus', 'Newhall', 'Canyon Country', 'Rosamond', 'Acton'],\n  // Out-of-area requests: false = never auto-book, flag for the owner instead.\n  autoBookOutsideArea: false,\n\n  // Prices by vehicle size. Keep in sync with SB_PRICES in the website.\n  packages: {\n    express:          { label: 'Express Wash & Wax',      sedan: 135,  mid_suv: 165,  full_suv: 185 },\n    signature:        { label: 'Signature Full Detail',   sedan: 265,  mid_suv: 305,  full_suv: 345 },\n    ceramic_3yr:      { label: '3-Year Ceramic Shield',   sedan: 1050, mid_suv: 1260, full_suv: 1470 },\n    ceramic_5yr:      { label: '5-Year Graphene Armor',   sedan: 1575, mid_suv: 1785, full_suv: 1995 },\n    ceramic_lifetime: { label: 'Lifetime Crown Graphene', sedan: 2625, mid_suv: 3045, full_suv: 3465 }\n  },\n  addons: {\n    headlight:    { label: 'Headlight Restoration',        price: 95,  extraMinutes: 45 },\n    engine:       { label: 'Engine Bay Detail',            price: 125, extraMinutes: 45 },\n    petHair:      { label: 'Pet Hair Extraction',          price: 85,  extraMinutes: 45 },\n    glass:        { label: 'Windshield Ceramic Shield',    price: 75,  extraMinutes: 30 },\n    wheelCoating: { label: 'Wheel Barrel Ceramic Barrier', price: 150, extraMinutes: 60 }\n  },\n  ceramicVoucher: 150,\n  sizeLabels: { sedan: 'Sedan / Coupe', mid_suv: 'Mid-size SUV / Pickup', full_suv: 'Full-size SUV / Van' }\n};\n// ============================================================================\n\n// Merge saved settings (Settings tab, key = \"rules\") over the defaults.\nlet saved = {};\ntry {\n  const row = $('Load Settings').all().map(i => i.json).find(r => r && String(r.key || r.Key || '').toLowerCase() === 'rules');\n  if (row && row.value) saved = JSON.parse(row.value);\n} catch (e) { saved = {}; }\nconst RULES = JSON.parse(JSON.stringify(DEFAULTS));\nfor (const [k, v] of Object.entries(saved || {})) {\n  if (!(k in DEFAULTS)) continue;\n  if (v && typeof v === 'object' && !Array.isArray(v) && typeof DEFAULTS[k] === 'object' && !Array.isArray(DEFAULTS[k])) RULES[k] = Object.assign({}, DEFAULTS[k], v);\n  else RULES[k] = v;\n}\n\nconst tz = RULES.timezone;\nconst raw = $('When Called by Agent').first().json;\nconst input = {};\nfor (const [k, v] of Object.entries(raw)) input[k] = typeof v === 'string' ? v.trim() : v;\ninput.action = String(input.action || '').toLowerCase();\ninput.idempotencyKey = String(raw.idempotencyKey || '').slice(0, 120);\n\nconst now = DateTime.now().setZone(tz);\nlet from = now, to = now.plus({ minutes: 1 });\n\nif (input.action === 'find_slots') {\n  const d0 = input.dateFrom ? DateTime.fromISO(input.dateFrom, { zone: tz }) : now;\n  const start = (d0.isValid ? d0 : now).startOf('day');\n  const d1 = input.dateTo ? DateTime.fromISO(input.dateTo, { zone: tz }) : start.plus({ days: 6 });\n  let end = (d1.isValid && d1 >= start ? d1 : start.plus({ days: 6 })).endOf('day');\n  if (end.diff(start, 'days').days > 14) end = start.plus({ days: 14 }).endOf('day');\n  const limit = now.plus({ days: RULES.maxDaysAhead }).endOf('day');\n  from = start < now.startOf('day') ? now.startOf('day') : start;\n  to = end > limit ? limit : end;\n  if (to < from) to = from.endOf('day');\n} else if (input.action === 'book' || input.action === 'reschedule') {\n  const s = DateTime.fromISO(String(input.start || ''), { zone: tz });\n  if (s.isValid) { from = s.startOf('day'); to = s.plus({ days: 7 }).endOf('day'); }  // +7 days so alternatives can be offered\n}\n\nreturn [{ json: { input, rules: RULES, now: now.toISO(), timeMin: from.toISO(), timeMax: to.toISO() } }];\n"
+      }
+    },
+    {
+      "id": "de841719-24be-4ddb-9e0e-11f54a2e036d",
+      "name": "Get Calendar Events",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "sparkleandblingautodetail@gmail.com"
+        },
+        "returnAll": true,
+        "timeMin": "={{ $json.timeMin }}",
+        "timeMax": "={{ $json.timeMax }}",
+        "options": {
+          "singleEvents": true
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "id": "eb6b18d1-162a-401d-84c3-2c08b836b415",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Turns the request + the calendar's existing events into an answer for the AI agent.\n// Do not edit prices/hours here \u2014 edit the \"Business Rules\" node.\nconst ctx = $('Business Rules').first().json;\nconst { input, rules } = ctx;\nconst tz = rules.timezone;\nconst now = DateTime.fromISO(ctx.now, { zone: tz });\n\nconst events = $input.all().map(i => i.json).filter(e => e && e.start);\nconst parseEvt = (e) => {\n  const allDay = !!(e.start.date && !e.start.dateTime);\n  const s = allDay ? DateTime.fromISO(e.start.date, { zone: tz }) : DateTime.fromISO(e.start.dateTime, { zone: tz });\n  const en = allDay ? DateTime.fromISO(e.end.date, { zone: tz }) : DateTime.fromISO(e.end.dateTime, { zone: tz });\n  return { id: e.id, s, e: en, allDay, title: String(e.summary || ''), free: e.transparency === 'transparent' || e.status === 'cancelled' };\n};\n// When rescheduling, the booking's own current event must not block its new time.\nconst busy = events.map(parseEvt).filter(x => x.s.isValid && x.e.isValid && !x.free && !(input.eventId && x.id === input.eventId));\nconst blockRe = new RegExp(rules.blockingAllDayPattern, 'i');\n\nconst SERVICE_ALIASES = {\n  express: 'express', wash: 'express', 'express wash': 'express', 'express wash & wax': 'express',\n  signature: 'signature', 'full detail': 'signature', 'signature full detail': 'signature', interior: 'signature',\n  ceramic_3yr: 'ceramic_3yr', ceramic: 'ceramic_3yr', '3-year': 'ceramic_3yr', '3yr': 'ceramic_3yr', '3-year ceramic shield': 'ceramic_3yr',\n  ceramic_5yr: 'ceramic_5yr', '5-year': 'ceramic_5yr', '5yr': 'ceramic_5yr', graphene: 'ceramic_5yr', '5-year graphene armor': 'ceramic_5yr',\n  ceramic_lifetime: 'ceramic_lifetime', lifetime: 'ceramic_lifetime', crown: 'ceramic_lifetime', 'lifetime crown graphene': 'ceramic_lifetime'\n};\nconst SIZE_ALIASES = { sedan: 'sedan', coupe: 'sedan', car: 'sedan', mid_suv: 'mid_suv', 'mid-size suv': 'mid_suv', suv: 'mid_suv', pickup: 'mid_suv', truck: 'mid_suv', crossover: 'mid_suv', full_suv: 'full_suv', 'full-size suv': 'full_suv', van: 'full_suv', minivan: 'full_suv', '3-row': 'full_suv' };\nconst service = SERVICE_ALIASES[String(input.service || '').toLowerCase()] || null;\nconst size = SIZE_ALIASES[String(input.vehicleSize || '').toLowerCase()] || null;\nconst addonKeys = String(input.addons || '').split(/[,;]/).map(a => a.trim()).filter(Boolean)\n  .map(a => Object.keys(rules.addons).find(k => k.toLowerCase() === a.toLowerCase() || rules.addons[k].label.toLowerCase() === a.toLowerCase()))\n  .filter(Boolean);\nconst testMode = String(input.testMode) === 'true';\n\nconst fmtSlot = (s) => s.toFormat(\"ccc LLL d 'at' h:mm a\");\nconst quote = () => {\n  if (!service || !size) return null;\n  const base = rules.packages[service][size];\n  const add = addonKeys.reduce((t, k) => t + rules.addons[k].price, 0);\n  const isCeramic = service.startsWith('ceramic');\n  return {\n    service, serviceLabel: rules.packages[service].label, vehicleSize: size, sizeLabel: rules.sizeLabels[size],\n    basePrice: base, addons: addonKeys.map(k => ({ key: k, label: rules.addons[k].label, price: rules.addons[k].price })),\n    total: base + add, ceramicVoucherEligible: isCeramic, totalAfterVoucher: isCeramic ? base + add - rules.ceramicVoucher : null\n  };\n};\nconst durationMin = () => Math.round((rules.durationHours[service] || 4) * 60 + addonKeys.reduce((t, k) => t + (rules.addons[k].extraMinutes || 0), 0));\n\nfunction dayWindow(day) {\n  const key = day.toFormat('ccc').toLowerCase();\n  const h = rules.hours[key];\n  if (!h) return null;\n  const [oh, om] = h[0].split(':').map(Number), [ch, cm] = h[1].split(':').map(Number);\n  return { open: day.set({ hour: oh, minute: om, second: 0, millisecond: 0 }), close: day.set({ hour: ch, minute: cm, second: 0, millisecond: 0 }) };\n}\nfunction slotProblem(start, minutes) {\n  const end = start.plus({ minutes });\n  const win = dayWindow(start.startOf('day'));\n  if (!win) return 'CLOSED_THAT_DAY';\n  if (start < win.open || end > win.close) return 'OUTSIDE_HOURS';\n  if (start < now.plus({ hours: rules.minNoticeHours })) return 'TOO_SOON';\n  if (start > now.plus({ days: rules.maxDaysAhead })) return 'TOO_FAR_AHEAD';\n  const dayStart = start.startOf('day'), dayEnd = start.endOf('day');\n  const sameDay = busy.filter(b => b.s < dayEnd && b.e > dayStart);\n  if (sameDay.some(b => b.allDay && blockRe.test(b.title))) return 'DAY_BLOCKED';\n  if (sameDay.filter(b => !b.allDay).length >= rules.maxJobsPerDay) return 'DAY_FULL';\n  const buf = rules.bufferMinutes;\n  if (sameDay.some(b => !b.allDay && start < b.e.plus({ minutes: buf }) && end.plus({ minutes: buf }) > b.s)) return 'TAKEN';\n  return null;\n}\nfunction findSlots(fromIso, toIso, partOfDay) {\n  const minutes = durationMin();\n  const out = [];\n  // mode \"day\" = booking widget / admin picker: every open start time; otherwise a short spread for the chat agent.\n  const fullDay = input.mode === 'day';\n  const perDayCap = fullDay ? 100 : rules.maxSlotsPerDay, totalCap = fullDay ? 300 : rules.maxSlotsToOffer;\n  let day = DateTime.fromISO(fromIso, { zone: tz }).startOf('day');\n  const last = DateTime.fromISO(toIso, { zone: tz });\n  while (day <= last && out.length < totalCap) {\n    const win = dayWindow(day);\n    let perDay = 0;\n    if (win) {\n      for (let s = win.open; s.plus({ minutes }) <= win.close && perDay < perDayCap && out.length < totalCap; s = s.plus({ minutes: rules.slotStepMinutes })) {\n        if (partOfDay === 'morning' && s.hour >= 12) break;\n        if (partOfDay === 'afternoon' && s.hour < 12) continue;\n        if (!slotProblem(s, minutes)) { out.push({ start: s.toISO({ suppressMilliseconds: true }), label: fmtSlot(s) }); perDay++; }\n      }\n    }\n    day = day.plus({ days: 1 });\n  }\n  return out;\n}\nconst reasons = {\n  CLOSED_THAT_DAY: 'We are closed that day.', OUTSIDE_HOURS: 'That time is outside working hours or the job would run past closing.',\n  TOO_SOON: `We need at least ${rules.minNoticeHours} hours notice.`, TOO_FAR_AHEAD: `We only book up to ${rules.maxDaysAhead} days ahead.`,\n  DAY_BLOCKED: 'The business is closed/unavailable that day.', DAY_FULL: 'That day is fully booked.', TAKEN: 'That time is already taken.'\n};\nconst gcalTemplate = (title, s, e, where, details) => 'https://calendar.google.com/calendar/render?action=TEMPLATE'\n  + '&text=' + encodeURIComponent(title) + '&dates=' + s.toUTC().toFormat(\"yyyyLLdd'T'HHmmss'Z'\") + '/' + e.toUTC().toFormat(\"yyyyLLdd'T'HHmmss'Z'\")\n  + '&location=' + encodeURIComponent(where) + '&details=' + encodeURIComponent(details);\n\nlet response, createEvent = false, event = null, logRow = null;\nconst id = 'B' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();\n\nswitch (input.action) {\n  case 'get_quote': {\n    const q = quote();\n    response = q ? { ok: true, quote: q, durationHours: Math.round(durationMin() / 6) / 10 }\n                 : { ok: false, error: 'NEED_SERVICE_AND_SIZE', message: 'Ask which service (express, signature, ceramic_3yr, ceramic_5yr, ceramic_lifetime) and vehicle size (sedan, mid_suv, full_suv).', validServices: Object.keys(rules.packages), validSizes: Object.keys(rules.sizeLabels) };\n    break;\n  }\n  case 'find_slots': {\n    if (!service) { response = { ok: false, error: 'NEED_SERVICE', message: 'Ask which service first \u2014 job length depends on it.' }; break; }\n    const pod = ['morning', 'afternoon'].includes(String(input.partOfDay).toLowerCase()) ? String(input.partOfDay).toLowerCase() : 'any';\n    const slots = findSlots(ctx.timeMin, ctx.timeMax, pod);\n    response = slots.length\n      ? { ok: true, service, durationHours: Math.round(durationMin() / 6) / 10, searchedFrom: ctx.timeMin.slice(0, 10), searchedTo: ctx.timeMax.slice(0, 10), slots }\n      : { ok: true, slots: [], message: `No openings between ${ctx.timeMin.slice(0, 10)} and ${ctx.timeMax.slice(0, 10)}${pod !== 'any' ? ' in the ' + pod : ''}. Try a later date range or a different part of day.` };\n    break;\n  }\n  case 'get_settings': {\n    response = { ok: true, settings: rules };\n    break;\n  }\n  case 'public_settings': {\n    response = { ok: true, settings: {\n      business: { name: rules.business.name, phone: rules.business.phone },\n      packages: rules.packages, addons: Object.fromEntries(Object.entries(rules.addons).map(([k, a]) => [k, { label: a.label, price: a.price }])),\n      sizeLabels: rules.sizeLabels, serviceCities: rules.serviceCities, ceramicVoucher: rules.ceramicVoucher,\n      hours: rules.hours, durationHours: rules.durationHours, maxDaysAhead: rules.maxDaysAhead, minNoticeHours: rules.minNoticeHours, timezone: rules.timezone\n    } };\n    break;\n  }\n  case 'reschedule': {\n    const start = DateTime.fromISO(String(input.start || ''), { zone: tz });\n    if (!service || !size || !start.isValid || !input.eventId) { response = { ok: false, error: 'MISSING_INFO', message: 'reschedule needs eventId, service, vehicleSize and start' }; break; }\n    const minutes = durationMin();\n    // The owner can override notice rules when rescheduling, but not double-book.\n    let problem = slotProblem(start, minutes);\n    if (problem === 'TOO_SOON' && String(input.allowShortNotice) === 'true') problem = null;\n    if (problem) { response = { ok: false, error: problem, message: reasons[problem], alternatives: findSlots(start.startOf('day').toISO(), start.plus({ days: 7 }).toISO(), 'any') }; break; }\n    const end = start.plus({ minutes });\n    response = { ok: true, status: 'rescheduled', start: start.toISO(), end: end.toISO(), startDisplay: fmtSlot(start), displayTime: fmtSlot(start) + ' \u2013 ' + end.toFormat('h:mm a') };\n    break;\n  }\n  case 'book': {\n    if (input.website) { response = { ok: false, error: 'REJECTED', message: 'Request rejected.' }; break; }   // honeypot field filled = bot\n    const missing = [];\n    if (!service) missing.push('service'); if (!size) missing.push('vehicleSize');\n    if (!input.name) missing.push('name');\n    const digits = String(input.phone || '').replace(/\\D/g, '');\n    if (digits.length < 10) missing.push('phone (10 digits)');\n    if (!input.address) missing.push('address'); if (!input.city) missing.push('city');\n    const start = DateTime.fromISO(String(input.start || ''), { zone: tz });\n    if (!start.isValid) missing.push('start (ISO date-time from find_open_slots)');\n    if (missing.length) { response = { ok: false, error: 'MISSING_INFO', missing, message: 'Ask the customer for: ' + missing.join(', ') }; break; }\n\n    const inArea = rules.serviceCities.some(c => c.toLowerCase() === String(input.city).toLowerCase());\n    const q = quote();\n    const minutes = durationMin();\n    const phone = digits.slice(-10).replace(/(\\d{3})(\\d{3})(\\d{4})/, '($1) $2-$3');\n    const end = start.plus({ minutes });\n    const baseRow = {\n      id, timestamp: now.toISO(), type: 'booking', status: 'confirmed', source: input.source || 'Website booking widget',\n      name: input.name, phone, email: input.email || '', service, serviceLabel: q.serviceLabel, vehicleSize: size,\n      vehicle: input.vehicle || '', city: input.city, address: input.address, when: fmtSlot(start), startDisplay: fmtSlot(start),\n      start: start.toISO(), estimate: q.total, notes: [input.notes, addonKeys.length ? 'Add-ons: ' + addonKeys.map(k => rules.addons[k].label).join(', ') : ''].filter(Boolean).join(' | '),\n      sessionId: input.sessionId || '', eventId: '', test: testMode, reminderSent: ''\n    };\n    if (!inArea && !rules.autoBookOutsideArea) {\n      response = { ok: false, error: 'OUTSIDE_SERVICE_AREA', message: `${input.city} is outside the service area. Do NOT book. Tell the customer the owner will review the request and text them, and that it is not confirmed.`, serviceCities: rules.serviceCities };\n      logRow = Object.assign({}, baseRow, { type: 'request', status: 'new', notes: 'OUTSIDE SERVICE AREA \u2014 requested ' + fmtSlot(start) + '. ' + baseRow.notes });\n      break;\n    }\n    const idem = String(input.idempotencyKey || (String(input.sessionId || '') + '|' + digits.slice(-10) + '|' + start.toISO())).slice(0, 120);\n    const priorEvt = events.find(e => String(e.description || '').includes('Idempotency: ' + idem) && e.status !== 'cancelled');\n    if (priorEvt) {\n      const prior = parseEvt(priorEvt);\n      response = {\n        ok: true, status: 'confirmed', duplicate: true, bookingId: '', eventId: priorEvt.id,\n        service, serviceLabel: q.serviceLabel, vehicleSize: size,\n        start: prior.s.toISO(), end: prior.e.toISO(), displayTime: fmtSlot(prior.s) + ' \u2013 ' + prior.e.toFormat('h:mm a'),\n        address: `${input.address}, ${input.city}`, price: q.total, name: input.name, phone,\n        addToCalendarUrl: gcalTemplate(rules.business.name + ' \u2014 ' + q.serviceLabel, prior.s, prior.e, `${input.address}, ${input.city}`, 'Mobile detailing appointment. Questions: ' + rules.business.phone)\n      };\n      break;\n    }\n    const problem = slotProblem(start, minutes);\n    if (problem) {\n      const alts = findSlots(start.startOf('day').toISO(), start.plus({ days: 7 }).toISO(), 'any');\n      response = { ok: false, error: problem, message: reasons[problem] + ' Offer one of the alternatives instead.', alternatives: alts };\n      break;\n    }\n    const title = `${testMode ? '[TEST] ' : ''}\ud83d\ude97 ${q.serviceLabel} \u2014 ${input.name} (${size.replace('_', ' ')})`;\n    const description = [\n      `Customer: ${input.name}`, `Phone: ${phone}`, input.email ? `Email: ${input.email}` : '',\n      `Vehicle: ${input.vehicle || rules.sizeLabels[size]} (${rules.sizeLabels[size]})`, `Service: ${q.serviceLabel}`,\n      addonKeys.length ? `Add-ons: ${addonKeys.map(k => rules.addons[k].label).join(', ')}` : '',\n      `Quoted: $${q.total}${q.ceramicVoucherEligible ? ` ($${q.totalAfterVoucher} after $${rules.ceramicVoucher} voucher if claimed)` : ''}`,\n      input.notes ? `Notes: ${input.notes}` : '', `Booking ID: ${id}`, 'Idempotency: ' + idem, 'Booked online (' + (input.source || 'website') + ').'\n    ].filter(Boolean).join('\\n');\n    createEvent = true;\n    event = { start: start.toISO(), end: end.toISO(), summary: title, description, location: `${input.address}, ${input.city}, CA` };\n    logRow = baseRow;\n    response = {\n      ok: true, status: 'confirmed', bookingId: id, service, serviceLabel: q.serviceLabel, vehicleSize: size,\n      start: start.toISO(), end: end.toISO(), displayTime: fmtSlot(start) + ' \u2013 ' + end.toFormat('h:mm a'),\n      address: `${input.address}, ${input.city}`, price: q.total, name: input.name, phone,\n      addToCalendarUrl: gcalTemplate(rules.business.name + ' \u2014 ' + q.serviceLabel, start, end, `${input.address}, ${input.city}, CA`, 'Mobile detailing appointment. Questions: ' + rules.business.phone)\n    };\n    const first = String(input.name).split(' ')[0];\n    const summaryLines = [`Service: ${q.serviceLabel}${addonKeys.length ? ' + ' + addonKeys.map(k => rules.addons[k].label).join(', ') : ''}`,\n      `When: ${response.displayTime}`, `Where: ${input.address}, ${input.city}`, `Vehicle: ${input.vehicle || rules.sizeLabels[size]}`, `Estimate: $${q.total}`];\n    response.notifications = {\n      customer: input.email ? { to: input.email, subject: `You're booked: ${q.serviceLabel} on ${fmtSlot(start)}`,\n        body: [`Hi ${first},`, '', `Your appointment with ${rules.business.name} is confirmed.`, '', ...summaryLines, '',\n          'We bring our own water and power \u2014 just make sure the vehicle is accessible.',\n          `Need to change or cancel? Call or text ${rules.business.phone}.`, '', `Add it to your calendar: ${response.addToCalendarUrl}`, '', rules.business.emailSignature].join('\\n') } : null,\n      owner: { to: rules.business.ownerEmail || 'sparkleandblingautodetail@gmail.com', subject: `${testMode ? '[TEST] ' : ''}New booking: ${input.name} \u2014 ${fmtSlot(start)}`,\n        body: [`New booking from the website.`, '', `Customer: ${input.name}`, `Phone: ${phone}`, input.email ? `Email: ${input.email}` : '', ...summaryLines, input.notes ? `Notes: ${input.notes}` : '', `Booking ID: ${id}`].filter(Boolean).join('\\n') }\n    };\n    break;\n  }\n  case 'handoff': {\n    response = { ok: true, message: 'Flagged for the owner. Tell the customer the owner will follow up; do not promise a time.' };\n    logRow = { id, timestamp: now.toISO(), type: 'question', status: 'new', source: input.source || 'AI chat agent', name: input.name || '', phone: input.phone || '', email: '',\n      service: service || '', serviceLabel: '', vehicleSize: size || '', vehicle: input.vehicle || '', city: input.city || '', address: '', when: '', startDisplay: '', start: '',\n      estimate: '', notes: [input.reason, input.notes].filter(Boolean).join(': '), sessionId: input.sessionId || '', eventId: '', test: testMode };\n    break;\n  }\n  default:\n    response = { ok: false, error: 'UNKNOWN_ACTION', message: 'action must be get_quote, find_slots, book, handoff, reschedule, get_settings or public_settings' };\n}\n\nreturn [{ json: { response, createEvent, event, logRow, hasLog: !!logRow } }];\n"
+      }
+    },
+    {
+      "id": "b9e0e795-6588-41b5-97e4-ac542c0604b9",
+      "name": "Create Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "72141602-cbe6-42ce-b58e-0550033e089b",
+              "leftValue": "={{ $json.createEvent }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8fb9a190-3c66-4488-a4bf-55fbf32559b0",
+      "name": "Create Calendar Event",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1100,
+        -120
+      ],
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "mode": "id",
+          "value": "sparkleandblingautodetail@gmail.com"
+        },
+        "start": "={{ $json.event.start }}",
+        "end": "={{ $json.event.end }}",
+        "useDefaultReminders": true,
+        "additionalFields": {
+          "summary": "={{ $json.event.summary }}",
+          "description": "={{ $json.event.description }}",
+          "location": "={{ $json.event.location }}"
+        }
+      }
+    },
+    {
+      "id": "fb71e7c0-c478-4c39-a7be-1748108aa594",
+      "name": "Booking Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        -120
+      ],
+      "parameters": {
+        "jsCode": "const row = $('Decide').first().json.logRow;\nreturn [{ json: { ...row, eventId: $input.first().json.id || '' } }];"
+      }
+    },
+    {
+      "id": "6cf63246-e083-4162-8b87-b4726e0f21d1",
+      "name": "Log Booking",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        -120
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1AvfHpoLhI8M5qtEsufRDqIqOWvjtR66hdcq8t2UM_dw/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "aa231031-6102-4701-92fb-49d614426604",
+      "name": "Anything to Log?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        120
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "04a08526-a446-44cf-9f49-6228670c7d85",
+              "leftValue": "={{ $json.hasLog }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3ab491c4-96a8-4aeb-b6e6-66ce8f1073ac",
+      "name": "Request Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        60
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: $('Decide').first().json.logRow }];"
+      }
+    },
+    {
+      "id": "38cb9c41-c510-43ec-9fa6-07bf28ee1ea6",
+      "name": "Log Request",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1540,
+        60
+      ],
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "mode": "url",
+          "value": "https://docs.google.com/spreadsheets/d/1AvfHpoLhI8M5qtEsufRDqIqOWvjtR66hdcq8t2UM_dw/edit"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "d7142bb3-3a47-4d67-a7b3-4e2c3a461a74",
+      "name": "Return to Agent",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1780,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Confirmed only when Google Calendar actually created the event.\nconst decided = $('Decide').first().json;\nconst r = Object.assign({}, decided.response);\nif (r && r.status === 'confirmed' && !r.duplicate) {\n  let eventId = '';\n  try { if ($('Create Calendar Event').isExecuted) eventId = $('Create Calendar Event').first().json.id || ''; } catch (e) { eventId = ''; }\n  if (!eventId) {\n    return [{ json: { ok: false, status: 'failed', error: 'CALENDAR_WRITE_FAILED', message: 'The appointment was not saved to the calendar.' } }];\n  }\n  r.eventId = eventId;\n  r.ok = true;\n}\nif (r && r.status === 'confirmed' && r.duplicate && !r.eventId) {\n  return [{ json: { ok: false, status: 'failed', error: 'CALENDAR_WRITE_FAILED', message: 'The earlier booking could not be confirmed on the calendar.' } }];\n}\nreturn [{ json: r }];\n"
+      }
+    }
+  ],
+  "connections": {
+    "When Called by Agent": {
+      "main": [
+        [
+          {
+            "node": "Load Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load Settings": {
+      "main": [
+        [
+          {
+            "node": "Business Rules",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Business Rules": {
+      "main": [
+        [
+          {
+            "node": "Get Calendar Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Calendar Events": {
+      "main": [
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Create Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Event?": {
+      "main": [
+        [
+          {
+            "node": "Create Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Anything to Log?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Booking Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Booking Row": {
+      "main": [
+        [
+          {
+            "node": "Log Booking",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Booking": {
+      "main": [
+        [
+          {
+            "node": "Return to Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to Log?": {
+      "main": [
+        [
+          {
+            "node": "Request Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return to Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Row": {
+      "main": [
+        [
+          {
+            "node": "Log Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Request": {
+      "main": [
+        [
+          {
+            "node": "Return to Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

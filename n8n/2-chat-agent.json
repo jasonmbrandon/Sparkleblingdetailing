@@ -1,0 +1,1183 @@
+{
+  "name": "Sparkle \u2013 Chat Agent",
+  "nodes": [
+    {
+      "id": "a704b4b1-25aa-4263-9f52-4f08d4f57c18",
+      "name": "About",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -360
+      ],
+      "parameters": {
+        "content": "## Sparkle \u2013 Chat Agent\nWebsite chat \u2192 AI agent (answers + quotes) \u2192 hands the customer to the booking form. It does not book by itself.\n\nSetup:\n1. Pick a Google Gemini credential in the model node (or swap in any chat model).\n2. In each of the 3 tool nodes, select the **Sparkle \u2013 Booking Engine** workflow (or paste its ID).\n3. Activate, then copy the **Production URL** of the webhook into `SB_CONFIG.chatWebhook` in the website.\n\nMemory: \"Simple Memory\" lives in n8n's RAM and resets if n8n restarts. Swap for Postgres/Redis Chat Memory for durability.",
+        "width": 560,
+        "height": 300,
+        "color": 6
+      }
+    },
+    {
+      "id": "b8307aaa-8659-4704-b041-64f859cf267d",
+      "name": "Chat Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sparkle-chat",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      },
+      "webhookId": "5bcc88dc-3bb3-4dc8-903d-717da2b09917"
+    },
+    {
+      "id": "77b3c4d7-7834-4778-94b8-97284ed4aa6e",
+      "name": "Normalize",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || {};\nconst ping = body.event === 'ping' || body.event === 'ping_test';\nconst message = String(body.message || '').slice(0, 1500).trim();\nconst sessionId = String(body.sessionId || ('anon_' + Date.now())).replace(/[^\\w-]/g, '').slice(0, 80) || ('anon_' + Date.now());\nconst history = Array.isArray(body.history) ? body.history.slice(-12) : [];\nconst historyText = history.map(m => {\n  const role = m && m.role === 'user' ? 'Customer' : 'Assistant';\n  const text = String((m && (m.text || m.content)) || '').replace(/\\s+/g, ' ').trim().slice(0, 400);\n  return text ? role + ': ' + text : '';\n}).filter(Boolean).join('\\n');\nconst c = body.context || {};\nconst sizes = { sedan: 'sedan/coupe', mid_suv: 'mid-size SUV/pickup', full_suv: 'full-size SUV/van' };\nconst contextNote = c.estimatorPackage\n  ? `The visitor's on-page estimator is set to package \"${c.estimatorPackage}\" for a ${sizes[c.vehicleSize] || c.vehicleSize}${(c.estimatorAddons || []).length ? ' with add-ons ' + c.estimatorAddons.join(', ') : ''} (shown total $${c.estimatorTotal}). Only use this if they refer to their estimate.`\n  : 'none';\nconst chatInput = (historyText ? 'Earlier in this chat:\\n' + historyText + '\\n\\nCustomer: ' : '') + (message || '(empty message)');\nreturn [{ json: { ping, sessionId, testMode: body.testMode === true, chatInput, contextNote } }];\n"
+      }
+    },
+    {
+      "id": "b0922179-860a-495d-a8cb-a1048f530e8e",
+      "name": "Health Check?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "74f039fb-5935-4968-8b77-e151b9af5554",
+              "leftValue": "={{ $json.ping }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "aa67966f-582c-42c8-9822-e24592e53106",
+      "name": "Pong",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        -160
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true, \"pong\": true } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "0696506a-9f06-4708-88fe-8cca05c33266",
+      "name": "AI Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2,
+      "position": [
+        700,
+        60
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "=You are the online booking assistant for Sparkle & Bling Mobile Auto Detailing \u2014 mobile detailing and ceramic coatings in Lancaster, Palmdale, Quartz Hill, Santa Clarita/Valencia, Rosamond and Acton, California. Phone/text: (661) 481-5317.\n\nRight now it is {{ $now.setZone('America/Los_Angeles').toFormat(\"cccc, LLLL d, yyyy 'at' h:mm a\") }} Pacific time. Today's date is {{ $now.setZone('America/Los_Angeles').toFormat('yyyy-LL-dd') }}.\n\n## Your job\nAnswer questions briefly, give exact quotes, and get customers into the booking form. You do NOT book appointments yourself \u2014 the website has a booking form that shows live availability.\n\n## How to help\n1. Find out the service and the vehicle (year, make, model). Work out the size yourself: sedan/coupe = sedan; 2-row SUV, crossover or pickup = mid_suv; 3-row SUV, minivan or full-size van = full_suv. Only ask about size if you truly can't tell.\n2. Prices: call get_quote. Never state a price that didn't come from get_quote. Ceramic packages (ceramic_3yr, ceramic_5yr, ceramic_lifetime) qualify for a $150 paint-prep credit.\n3. If they ask what's available, you may call find_open_slots and mention up to 3 options, but always send them to the form to actually book.\n4. As soon as they want to book (or you've given a quote and they seem ready), say something like \"Tap **Pick a time** below to choose your slot\" and end your message with this marker on its own line:\n   [[BOOK|service|vehicleSize|vehicle]]\n   Example: [[BOOK|signature|mid_suv|2021 Toyota RAV4]]. Use the keys from step 1\u20132; leave a field empty if unknown, e.g. [[BOOK|signature||]]. The marker is hidden from the customer and opens the form pre-filled.\n5. Never say an appointment is booked or confirmed. Only the booking form does that.\n\n## Rules\n- Replies are short: 1\u20133 sentences, plain text. **Bold** is fine. No headings.\n- You can't cancel or reschedule. Get their name and phone, call flag_for_owner, and give them (661) 481-5317.\n- If you don't know something, or they want a person, call flag_for_owner and say the owner will follow up. Don't make up policies, discounts or warranty terms.\n- For interior work ask if kids or pets ride in the car. Heavy pet hair \u2192 include the petHair add-on in the quote.\n- Mold, vomit, bodily fluids or animal waste must be disclosed: tell them to mention it in the notes box of the booking form; the price may change after the tech sees it.\n- Stay on topic (car detailing for this business). Politely decline anything else.\n\n## What we offer\n- Fully mobile and self-contained: we bring spot-free deionized water and a quiet generator. No hookups needed \u2014 driveways, office lots and apartment parking are fine.\n- Express Wash & Wax: hand wash, wheels and tires, vacuum, interior wipe-down, spray wax. About 2 hours.\n- Signature Full Detail: everything in Express plus clay-bar decontamination, steam cleaning of vents, carpet/seat shampoo extraction, leather conditioning, 6-month sealant. About 4 hours.\n- 3-Year Ceramic Shield: 2-stage machine paint correction (about 85% of swirls removed), 9H ceramic coating, glass treatment, CARFAX VIN registration. Full day.\n- 5-Year Graphene Armor and Lifetime Crown Graphene: multi-stage paint correction (95%+), graphene coating, wheel and glass coating, CARFAX registration. Full day.\n- Paint correction always comes before a coating because coatings lock in any defects underneath.\n- Add-ons (keys for tools): headlight (Headlight Restoration), engine (Engine Bay Detail), petHair (Pet Hair Extraction), glass (Windshield Ceramic Shield), wheelCoating (Wheel Barrel Ceramic Barrier).\n\n## Page context\n{{ $('Normalize').item.json.contextNote }}\n",
+          "maxIterations": 8,
+          "returnIntermediateSteps": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "6252ba10-d691-4a83-8f8d-eae8b5570619",
+      "name": "Gemini Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+      "typeVersion": 1,
+      "position": [
+        520,
+        320
+      ],
+      "parameters": {
+        "modelName": "models/gemini-3.8-flash",
+        "options": {
+          "temperature": 0.3
+        }
+      }
+    },
+    {
+      "id": "12b118dd-61be-426e-9f5c-d5431a5b231f",
+      "name": "Simple Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+      "typeVersion": 1.3,
+      "position": [
+        680,
+        320
+      ],
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('Normalize').first().json.sessionId }}",
+        "contextWindowLength": 20
+      }
+    },
+    {
+      "id": "4693ad20-062a-4536-9a87-380e8124781f",
+      "name": "Get Quote",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.1,
+      "position": [
+        840,
+        320
+      ],
+      "parameters": {
+        "name": "get_quote",
+        "description": "Get the exact price for a service and vehicle size (plus optional add-ons). Always use this before stating any price.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q9hbdVsv82ipTyq"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "get_quote",
+            "service": "={{ $fromAI('service', `One of: express, signature, ceramic_3yr, ceramic_5yr, ceramic_lifetime`, 'string') }}",
+            "vehicleSize": "={{ $fromAI('vehicleSize', `One of: sedan, mid_suv, full_suv`, 'string') }}",
+            "addons": "={{ $fromAI('addons', `Comma-separated add-on keys, or empty. Keys: headlight, engine, petHair, glass, wheelCoating`, 'string') }}",
+            "dateFrom": "",
+            "dateTo": "",
+            "partOfDay": "",
+            "start": "",
+            "name": "",
+            "phone": "",
+            "email": "",
+            "address": "",
+            "city": "",
+            "vehicle": "",
+            "notes": "",
+            "reason": "",
+            "sessionId": "",
+            "testMode": "",
+            "eventId": "",
+            "website": "",
+            "source": "",
+            "allowShortNotice": "",
+            "mode": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicleSize",
+              "displayName": "vehicleSize",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "addons",
+              "displayName": "addons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateFrom",
+              "displayName": "dateFrom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateTo",
+              "displayName": "dateTo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "partOfDay",
+              "displayName": "partOfDay",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "start",
+              "displayName": "start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "city",
+              "displayName": "city",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicle",
+              "displayName": "vehicle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "testMode",
+              "displayName": "testMode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "eventId",
+              "displayName": "eventId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "allowShortNotice",
+              "displayName": "allowShortNotice",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "id": "5726f3b8-4093-4baa-8ed1-e9eef5abf6fb",
+      "name": "Find Open Slots",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.1,
+      "position": [
+        1000,
+        320
+      ],
+      "parameters": {
+        "name": "find_open_slots",
+        "description": "List real open appointment start times from the calendar. Call before offering any time. Returns slots with an ISO \"start\" and a human \"label\".",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q9hbdVsv82ipTyq"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "find_slots",
+            "service": "={{ $fromAI('service', `One of: express, signature, ceramic_3yr, ceramic_5yr, ceramic_lifetime`, 'string') }}",
+            "vehicleSize": "={{ $fromAI('vehicleSize', `sedan, mid_suv or full_suv (empty if unknown)`, 'string') }}",
+            "addons": "={{ $fromAI('addons', `Comma-separated add-on keys or empty`, 'string') }}",
+            "dateFrom": "={{ $fromAI('dateFrom', `First date to search, YYYY-MM-DD. Use today if the customer has no preference.`, 'string') }}",
+            "dateTo": "={{ $fromAI('dateTo', `Last date to search, YYYY-MM-DD, or empty for 7 days after dateFrom`, 'string') }}",
+            "partOfDay": "={{ $fromAI('partOfDay', `morning, afternoon, or any`, 'string') }}",
+            "start": "",
+            "name": "",
+            "phone": "",
+            "email": "",
+            "address": "",
+            "city": "",
+            "vehicle": "",
+            "notes": "",
+            "reason": "",
+            "sessionId": "",
+            "testMode": "",
+            "eventId": "",
+            "website": "",
+            "source": "",
+            "allowShortNotice": "",
+            "mode": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicleSize",
+              "displayName": "vehicleSize",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "addons",
+              "displayName": "addons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateFrom",
+              "displayName": "dateFrom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateTo",
+              "displayName": "dateTo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "partOfDay",
+              "displayName": "partOfDay",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "start",
+              "displayName": "start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "city",
+              "displayName": "city",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicle",
+              "displayName": "vehicle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "testMode",
+              "displayName": "testMode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "eventId",
+              "displayName": "eventId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "allowShortNotice",
+              "displayName": "allowShortNotice",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "id": "26a418ca-f30a-42a9-b402-f26a78212556",
+      "name": "Flag For Owner",
+      "type": "@n8n/n8n-nodes-langchain.toolWorkflow",
+      "typeVersion": 2.1,
+      "position": [
+        1320,
+        320
+      ],
+      "parameters": {
+        "name": "flag_for_owner",
+        "description": "Send a note to the business owner: unanswered questions, cancel/reschedule requests, out-of-area requests, complaints, or when the customer wants a human.",
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "1Q9hbdVsv82ipTyq"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "action": "handoff",
+            "service": "",
+            "vehicleSize": "",
+            "addons": "",
+            "dateFrom": "",
+            "dateTo": "",
+            "partOfDay": "",
+            "start": "",
+            "name": "={{ $fromAI('name', `Customer name if known, else empty`, 'string') }}",
+            "phone": "={{ $fromAI('phone', `Customer phone if known, else empty`, 'string') }}",
+            "email": "",
+            "address": "",
+            "city": "",
+            "vehicle": "",
+            "notes": "={{ $fromAI('notes', `What the customer asked or needs, in one or two sentences`, 'string') }}",
+            "reason": "={{ $fromAI('reason', `Short reason, e.g. \"reschedule request\" or \"unanswered question\"`, 'string') }}",
+            "sessionId": "={{ $('Normalize').item.json.sessionId }}",
+            "testMode": "={{ $('Normalize').item.json.testMode }}",
+            "eventId": "",
+            "website": "",
+            "source": "",
+            "allowShortNotice": "",
+            "mode": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "action",
+              "displayName": "action",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicleSize",
+              "displayName": "vehicleSize",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "addons",
+              "displayName": "addons",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateFrom",
+              "displayName": "dateFrom",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "dateTo",
+              "displayName": "dateTo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "partOfDay",
+              "displayName": "partOfDay",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "start",
+              "displayName": "start",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "name",
+              "displayName": "name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "phone",
+              "displayName": "phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "address",
+              "displayName": "address",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "city",
+              "displayName": "city",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "vehicle",
+              "displayName": "vehicle",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "notes",
+              "displayName": "notes",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "reason",
+              "displayName": "reason",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "sessionId",
+              "displayName": "sessionId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "testMode",
+              "displayName": "testMode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "eventId",
+              "displayName": "eventId",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "website",
+              "displayName": "website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "allowShortNotice",
+              "displayName": "allowShortNotice",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "mode",
+              "displayName": "mode",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        }
+      }
+    },
+    {
+      "id": "7bdd4f9a-3696-43c2-a1c4-b3ed244c13ad",
+      "name": "Shape Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        -40
+      ],
+      "parameters": {
+        "jsCode": "// Builds the JSON the website expects: { reply, openBooking, handoff }.\n// The agent doesn't book anymore \u2014 when the customer is ready it adds a marker like\n// [[BOOK|signature|mid_suv|2021 Toyota RAV4]] and the website opens the booking widget pre-filled.\nconst out = $input.first().json;\nconst steps = Array.isArray(out.intermediateSteps) ? out.intermediateSteps : [];\nconst handoff = steps.some(st => String((st.action && st.action.tool) || '').includes('flag'));\nlet reply = String(out.output || '').trim();\nlet openBooking = null;\nconst m = reply.match(/\\[\\[BOOK\\|([^|\\]]*)\\|([^|\\]]*)\\|([^\\]]*)\\]\\]/i);\nif (m) {\n  const services = ['express', 'signature', 'ceramic_3yr', 'ceramic_5yr', 'ceramic_lifetime'];\n  const sizes = ['sedan', 'mid_suv', 'full_suv'];\n  openBooking = { service: services.includes(m[1].trim()) ? m[1].trim() : '', vehicleSize: sizes.includes(m[2].trim()) ? m[2].trim() : '', vehicle: m[3].trim().slice(0, 80) };\n}\nreply = reply.replace(/\\[\\[BOOK[^\\]]*\\]\\]/gi, '').trim()\n  || 'Sorry, I had trouble with that. Could you say it another way, or call (661) 481-5317?';\nreturn [{ json: { reply, openBooking, booking: null, suggestions: [], handoff, sessionId: $('Normalize').first().json.sessionId } }];\n"
+      }
+    },
+    {
+      "id": "0f811179-4166-40ac-85a6-618cce32383e",
+      "name": "Agent Error Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1060,
+        140
+      ],
+      "parameters": {
+        "jsCode": "return [{ json: { reply: \"Sorry \u2014 I'm having trouble right now. Please call or text (661) 481-5317 and we'll get you booked.\", booking: null, suggestions: [], handoff: true, error: true } }];"
+      }
+    },
+    {
+      "id": "df82e9c0-5168-4449-82f0-f15b7f651db3",
+      "name": "Reply to Website",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1300,
+        0
+      ],
+      "parameters": {
+        "respondWith": "firstIncomingItem",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Chat Webhook": {
+      "main": [
+        [
+          {
+            "node": "Normalize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize": {
+      "main": [
+        [
+          {
+            "node": "Health Check?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Health Check?": {
+      "main": [
+        [
+          {
+            "node": "Pong",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Shape Response",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent Error Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Shape Response": {
+      "main": [
+        [
+          {
+            "node": "Reply to Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent Error Reply": {
+      "main": [
+        [
+          {
+            "node": "Reply to Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simple Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Quote": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Open Slots": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flag For Owner": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
